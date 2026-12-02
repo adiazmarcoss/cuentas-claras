@@ -1,6 +1,6 @@
 // Cuentas Claras: guarda la app para que abra sin conexión.
 // Cambia VERSION cuando subas una versión nueva (borra las copias antiguas).
-const VERSION = "cc-v4";
+const VERSION = "cc-v6";
 const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./apple-touch-icon.png"];
 // Librerías de exportar: se guardan al instalar para que funcionen sin conexión desde el primer día
 const LIBS = ["./lib/xlsx.full.min.js", "./lib/jspdf.umd.min.js", "./lib/jspdf.plugin.autotable.min.js"];

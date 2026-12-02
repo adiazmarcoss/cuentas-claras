@@ -299,6 +299,7 @@ button.row:hover{background:var(--surface-2)}
 .ticket .store{font-weight:600;font-size:1rem;letter-spacing:.06em;text-transform:uppercase}
 .ticket hr{border:0;border-top:1.5px dashed var(--line-2);margin:10px 0}
 .ticket .ln{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px}
+.ticket .ln.dict{display:block;margin-top:4px}.ticket .ln.dict>span{display:block;overflow-wrap:anywhere}.ticket .ln.dict>span+span{color:var(--fg);font-size:.84rem}
 .ticket .ln .q,.ticket .q{color:var(--muted);font-size:.8rem}
 .ticket .tot{font-weight:600;font-size:1.05rem}
 .after{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;padding:12px 14px;border-radius:12px;background:var(--surface);border:1px solid var(--line)}
@@ -818,6 +819,8 @@ function limite(c, mk) {
 /* ---------- Saldo tras cada movimiento ---------- */
 // Recorre todo por orden de fecha (y de creación dentro del mismo día) y anota cuánto tenías después.
 // Las devoluciones (te pagan lo que te debían, o pagas tú) son eventos propios con su fecha.
+// Dentro del día, una devolución va cuando la apuntaste (t). Las antiguas, sin hora: cuando se tocó el movimiento por última vez
+const devOrd = (x, m, i) => (+x.t || +m.mod || 1e14 + (+m.creado || 0) * 10) + i / 100;
 const linea = () => cached("linea", () => {
   const ajIds = new Set(ajenas().map(c => c.id)), s = {}, ev = [], byId = {};
   for (const c of propias()) s[c.id] = +c.ini || 0;
@@ -829,11 +832,11 @@ const linea = () => cached("linea", () => {
     else if (m.tipo === "deuda" && m.origen === "dinero") d.push([m.cuenta, m.dir === "debo" ? v : -v]);
     ev.push({ fecha: m.fecha || "", ord, d, m });
     if (m.tipo === "gasto") reparto(m).forEach((r, i) => {
-      if (r.ok) ev.push({ fecha: r.ok, ord: 1e14 + ord * 10 + i, d: [[r.cta || m.cuenta, +r.i || 0]], m, dev: { p: r.p, i: +r.i || 0, cta: r.cta || m.cuenta, sg: 1 } });
+      if (r.ok) ev.push({ fecha: r.ok, ord: devOrd(r, m, i), d: [[r.cta || m.cuenta, +r.i || 0]], m, dev: { p: r.p, i: +r.i || 0, cta: r.cta || m.cuenta, sg: 1 } });
     });
     if (m.tipo === "deuda") pagosDe(m).forEach((p, i) => {
       const sg = m.dir === "debo" ? -1 : 1;
-      ev.push({ fecha: p.f || m.fecha || "", ord: 1e14 + ord * 10 + i, d: [[p.cta, sg * (+p.i || 0)]], m, dev: { p: m.p, i: +p.i || 0, cta: p.cta, sg } });
+      ev.push({ fecha: p.f || m.fecha || "", ord: devOrd(p, m, i), d: [[p.cta, sg * (+p.i || 0)]], m, dev: { p: m.p, i: +p.i || 0, cta: p.cta, sg } });
     });
   }
   ev.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.ord - b.ord);
@@ -1629,14 +1632,14 @@ function ticketHtml(m) {
     ${m.desc ? `<div class="ln"><span>${esc(m.desc)}</span><span></span></div>${items.length ? "" : "<hr>"}` : ""}
     ${items.length ? items.map(it => `<div class="ln"><span>${esc(it.n)}<br><span class="q">${esc(fmtN(it.q, 3))} × ${esc(fmt(it.p))}${it.c && it.c !== m.cat ? " · " + esc(catById(it.c).n) : ""}</span></span><span>${esc(fmt(it.t))}</span></div>`).join("") + "<hr>" : ""}
     <div class="ln tot"><span>TOTAL</span><span>${esc(fmt(m.importe))}</span></div>
-    <div class="ln q"><span>Pago</span><span>${esc(isAjena(m.cuenta) ? cuentaById(m.cuenta).n : `${metodoN(m.metodo)} · ${cuentaById(m.cuenta).n}`)}</span></div>
+    <div class="ln q"><span>Pago</span><span>${esc(isAjena(m.cuenta) ? cuentaById(m.cuenta).n : [...new Set([metodoN(m.metodo), cuentaById(m.cuenta).n])].join(" · "))}</span></div>
     <div class="ln q"><span>Categoría</span><span>${esc(catById(m.cat).n)}</span></div>
     ${m.para ? `<div class="ln q"><span>Regalo para</span><span>${esc(m.para)}</span></div>` : ""}
-    ${m.concepto ? `<div class="ln q"><span>Nota</span><span>${esc(m.concepto)}</span></div>` : ""}
+    ${m.concepto ? `<div class="ln q dict"><span>Nota</span><span>${esc(m.concepto)}</span></div>` : ""}
     ${m.fijo ? `<div class="ln q"><span>Pago fijo</span><span>Sí</span></div>` : ""}
     ${tagsOf(m).length ? `<div class="ln q"><span>Etiquetas</span><span>${tagsOf(m).map(t => "#" + esc(t)).join(" ")}</span></div>` : ""}
     ${reparto(m).length ? `<hr>${reparto(m).map(r => `<div class="ln q"><span>${esc(r.p)}${esc(repSpecTxt(r))}${r.ok ? ` · devuelto el ${esc(dateShort(r.ok))}` : " · te debe"}</span><span>${esc(fmt(r.i))}</span></div>`).join("")}<div class="ln"><span>Tu parte</span><span>${esc(fmt(miParte(m)))}</span></div>` : ""}
-    ${m.texto ? `<div class="ln q"><span>Dictado</span><span>«${esc(m.texto)}»</span></div>` : ""}
+    ${m.texto ? `<div class="ln q dict"><span>Dictado</span><span>«${esc(m.texto)}»</span></div>` : ""}
   </div>`;
 }
 function openMovDetail(id) {
@@ -1653,7 +1656,7 @@ function openMovDetail(id) {
     if (m.concepto) rows.push([m.tipo === "traspaso" ? "Concepto" : "Nota", esc(m.concepto)]);
     if (tagsOf(m).length) rows.push(["Etiquetas", tagsOf(m).map(t => "#" + esc(t)).join(" ")]);
     if (m.texto) rows.push(["Dictado", `«${esc(m.texto)}»`]);
-    body = `<div class="panel flush list">${rows.map(([k, v]) => `<div class="row" style="grid-template-columns:minmax(0,1fr) auto"><span class="muted">${k}</span><span style="text-align:right">${v}</span></div>`).join("")}</div>`;
+    body = `<div class="panel flush list">${rows.map(([k, v]) => `<div class="row" style="grid-template-columns:auto minmax(0,1fr)"><span class="muted">${k}</span><span style="text-align:right;overflow-wrap:anywhere">${v}</span></div>`).join("")}</div>`;
   }
   body += saldoTrasHtml(m);
   if (m.tipo === "gasto" && !m.items?.length) body += `<button type="button" class="link" data-k="fav" style="align-self:flex-start">★ Guardar como favorito para apuntarlo en un toque</button>`;
@@ -1696,7 +1699,7 @@ function repSpec(v, modo) {
   return null;
 }
 function repRows(rep) {
-  const rows = rep.map(r => ({ p: r.p || "", v: r.spec || inpNum(r.i), ok: r.ok || "", cta: r.cta || "", i: +r.i || 0, spec: r.spec || "" }));
+  const rows = rep.map(r => ({ p: r.p || "", v: r.spec || inpNum(r.i), ok: r.ok || "", t: r.t || 0, cta: r.cta || "", i: +r.i || 0, spec: r.spec || "" }));
   const open = rows.filter(r => !r.ok);
   let mode = "eur";
   if (open.length && open.every(r => /%$/.test(r.v))) { mode = "pct"; open.forEach(r => { r.v = r.v.replace(/\s*%$/, ""); }); }
@@ -1706,7 +1709,7 @@ function repRows(rep) {
 // ¿Para quién es la compra? Para ti, compartida, o para otra persona (que te lo devuelve o como regalo)
 function quienDe(b) {
   const rep = reparto(b), imp = +b.importe || 0;
-  if (rep.length === 1 && imp > 0 && +rep[0].i >= imp) return { quien: "otro", otroN: rep[0].p, otroModo: "devuelve", otroOk: rep[0].ok ? { ok: rep[0].ok, cta: rep[0].cta } : null };
+  if (rep.length === 1 && imp > 0 && +rep[0].i >= imp) return { quien: "otro", otroN: rep[0].p, otroModo: "devuelve", otroOk: rep[0].ok ? { ok: rep[0].ok, cta: rep[0].cta, t: rep[0].t } : null };
   if (rep.length) return { quien: "comp" };
   if (b.para) return { quien: "otro", otroN: b.para, otroModo: "regalo" };
   return { quien: "mi" };
@@ -1948,12 +1951,12 @@ function formQuienData(f, importe) {
     const n = f.otroN.trim();
     if (!n) return { err: "Escribe para quién es, o elige «Para mí»." };
     if (f.otroModo === "regalo") return { rep: [], para: n };
-    const keep = f.otroOk && norm(f.otroOkN) === norm(n) ? { ok: f.otroOk.ok, cta: f.otroOk.cta } : {};
+    const keep = f.otroOk && norm(f.otroOkN) === norm(n) ? { ok: f.otroOk.ok, cta: f.otroOk.cta, ...(f.otroOk.t ? { t: f.otroOk.t } : {}) } : {};
     return { rep: [{ p: n, i: importe, ...keep }], para: "" };
   }
   const rep = [];
   for (const r of f.rep) {
-    if (r.ok) { const o = { p: r.p, i: r.i, ok: r.ok, cta: r.cta }; if (r.spec) o.spec = r.spec; rep.push(o); continue; }
+    if (r.ok) { const o = { p: r.p, i: r.i, ok: r.ok, cta: r.cta }; if (r.spec) o.spec = r.spec; if (r.t) o.t = r.t; rep.push(o); continue; }
     if (!r.p.trim()) continue;
     const v = repEur(r.v, f.repMode, importe);
     if (isNaN(v) || !(v > 0)) return { err: `Revisa lo que le toca a ${r.p.trim()}: escribe una cifra mayor que 0.` };
@@ -2015,7 +2018,7 @@ async function saveMovForm(next) {
 const KW = {
   regalos: "regalo regalos detalle",
   super: "mercadona lidl dia carrefour alcampo eroski aldi hipercor supermercado super compra froiz gadis consum bm masymas spar ahorramas hiber",
-  comer: "bar cafe cafeteria cafes restaurante menu cena cenar comida comer desayuno merienda pizza pizzeria telepizza dominos kebab burger hamburguesa mcdonalds burgerking tapas tapa pincho pinchos cerveza cervezas cana canas copa copas vermut bocadillo bocata sushi glovo justeat ubereats chino helado churros napolitana cocacola coca refresco",
+  comer: "bar cafe cafeteria cafes restaurante menu cena cenar comida comer desayuno merienda pizza pizzeria telepizza dominos kebab burger hamburguesa mcdonalds burgerking tapas tapa pincho pinchos cerveza cervezas cana canas copa copas vermut bocadillo bocata sushi glovo justeat ubereats chino helado churros napolitana cocacola coca refresco snack snacks bits patatas chuches chucherias golosinas chocolatina galletas palomitas zumo",
   transp: "bus autobus metro taxi uber cabify bolt tren renfe alsa avlo iryo gasolina gasoil parking aparcamiento blablacar billete abono peaje patinete bicicleta",
   casa: "alquiler luz agua gas internet fibra movil factura comunidad residencia lavanderia limpieza ikea",
   subs: "spotify netflix hbo max disney prime amazonprime icloud youtube chatgpt suscripcion patreon twitch xbox playstation",
@@ -2069,6 +2072,8 @@ const PARA_STOP = new Set("mi ti casa comer cenar desayunar merendar llevar uni 
 const LUGARES = new Set("mercadona lidl carrefour alcampo eroski aldi hipercor consum froiz gadis ahorramas spar zara primark bershka stradivarius mango decathlon ikea amazon aliexpress shein mcdonalds telepizza dominos kfc starbucks fnac mediamarkt repsol cepsa renfe alsa glovo vinted wallapop lefties uniqlo kiabi springfield sephora primor druni pepco tiger leroy".split(" "));
 // Marcas con tienda propia: son el lugar solo si el mensaje no nombra otra tienda («sudadera adidas en decathlon»)
 const MARCAS = new Set("adidas nike puma reebok converse vans levis lacoste apple samsung xiaomi lego".split(" "));
+// Sitios genéricos: «en un bar» es un sitio, no lo que compraste
+const SITIOS = new Set("bar bareto pub garito restaurante cafeteria kiosko quiosco super supermercado chino mercado mercadillo farmacia gasolinera maquina cine discoteca hotel hostal parking puesto local panaderia pasteleria heladeria libreria papeleria".split(" "));
 const SYN = [["mama", "madre", "mami", "ama"], ["papa", "padre", "papi"], ["abuela", "yaya", "abu"], ["abuelo", "yayo"]];
 const DIAS = ["domingo", "lunes", "martes", "miercoles", "jueves", "viernes", "sabado"];
 const FRACW = { medio: "1/2", mitad: "1/2", tercio: "1/3", cuarto: "1/4", quinto: "1/5" };
@@ -2181,16 +2186,23 @@ const FILLER = /\b(acabo de gastar(me)?|me he gastado|he gastado|gaste|me gaste|
 const trimPreps = t => { for (let k = 0; k < 3; k++) t = t.trim().replace(/^(en|de|del|por|para|el|la|los|las|un|una|y|con|al|a|que)\s+/, "").replace(/\s+(en|de|del|por|para|y|con|el|la|a|que)$/, ""); return t.trim(); };
 // El lugar o la persona: «en el bar», «en Mercadona», «a Sergio», «de mi madre» (ingresos) o una tienda conocida
 function qLugar(S) {
-  let t = S.t.replace(/€/g, " ").replace(/(?:^|\s)(?:en )?(?:la )?tienda (?:de (?:la |el )?)?(?=\S)/, " en ").replace(FILLER, " ").replace(/\s+/g, " ").trim(), lugar = "";
+  let t = S.t.replace(/€/g, " ").replace(/(?:^|\s)(?:en )?(?:la |una )?tienda (?:de (?:la |el )?)?(?=\S)/, " en ").replace(FILLER, " ").replace(/\s+/g, " ").trim(), lugar = "";
   const ks = new Set(knownStores().map(s => norm(s.n))), r = S.r;
-  const en = t.match(/(?:^|\s)en (?:el |la |los |las |un |una )?(.+)$/);
+  const en = t.match(/(?:^|\s)en (el |la |los |las |unos |unas |un |una )?(.+)$/);
   if (en) {
-    const ws = en[1].split(" ");
-    let n = ws.length;
+    const ws = en[2].split(" ");
+    let n = ws.length, conocida = false;
     // Una tienda conocida justo después de «en»: solo ella; lo demás es la descripción
-    for (let k = Math.min(3, ws.length); k >= 1; k--) { const c = ws.slice(0, k).join(" "); if (LUGARES.has(c) || MARCAS.has(c) || ks.has(c)) { n = k; break; } }
-    lugar = ws.slice(0, n).join(" ");
-    t = (t.slice(0, en.index) + " " + ws.slice(n).join(" ")).trim();
+    for (let k = Math.min(3, ws.length); k >= 1; k--) { const c = ws.slice(0, k).join(" "); if (LUGARES.has(c) || MARCAS.has(c) || ks.has(c)) { n = k; conocida = true; break; } }
+    if (!conocida && /^un/.test(en[1] || "") && !SITIOS.has(ws[0])) {
+      // «en unos bits de la máquina»: con un/una/unos/unas es lo que compraste; el sitio, si lo hay, va tras «de la» o «del»
+      const i = ws.findIndex((w, j) => j > 0 && (w === "del" || (w === "de" && /^(la|el|los|las)$/.test(ws[j + 1] || ""))));
+      lugar = i > 0 ? ws.slice(i + (ws[i] === "del" ? 1 : 2)).join(" ") : "";
+      t = (t.slice(0, en.index) + " " + ws.slice(0, i > 0 ? i : ws.length).join(" ")).trim();
+    } else {
+      lugar = ws.slice(0, n).join(" ");
+      t = (t.slice(0, en.index) + " " + ws.slice(n).join(" ")).trim();
+    }
   }
   if (!lugar && r.tipo === "gasto") {
     const a = t.match(/(?:^|\s)a (mi )?([a-zñ]+)\b/);
@@ -2240,7 +2252,10 @@ function parseRapido(txt, base = {}) {
   r.label = r.desc || r.lugar;
   if (r.tipo === "gasto" || r.tipo === "ingreso") {
     const reg = r.tipo === "gasto" ? "regalos" : "regalos-ing", list = r.tipo === "gasto" ? aj().cats : aj().catsIng;
-    r.cat = (r.regalo || r.paraModo === "regalo") && list.some(c => c.id === reg) ? reg : guessCat(r.lugar, r.tipo) || guessCat(r.desc, r.tipo) || guessCat(orig, r.tipo);
+    // Una tienda conocida manda (Mercadona → súper); si el sitio es genérico («la máquina de la residencia»), manda lo que compraste
+    const nl = norm(r.lugar), fuerte = nl && (LUGARES.has(nl) || MARCAS.has(nl) || knownStores().some(s => norm(s.n) === nl));
+    const porSitio = guessCat(r.lugar, r.tipo), porCosa = guessCat(r.desc, r.tipo);
+    r.cat = (r.regalo || r.paraModo === "regalo") && list.some(c => c.id === reg) ? reg : (fuerte ? porSitio || porCosa : porCosa || porSitio) || guessCat(orig, r.tipo);
   }
   return r;
 }
@@ -3390,14 +3405,14 @@ async function importBank() {
 /* ---------- Deudas: lo que te devuelven y lo que devuelves tú ---------- */
 // Reparte lo devuelto entre lo pendiente, de lo más antiguo a lo más nuevo. Devuelve los cambios para W().many
 function settleOps(items, amount, cta, fecha) {
-  const byMov = new Map(), repPay = new Map(); let left = r2(amount);
+  const now = Date.now(), byMov = new Map(), repPay = new Map(); let left = r2(amount);
   const get = m => { if (!byMov.has(m.id)) byMov.set(m.id, stripId(D().movs.find(x => x.id === m.id) || m)); return byMov.get(m.id); };
   for (const it of items) {
     if (!(left > 0)) break;
     const pay = r2(Math.min(left, it.v)); left = r2(left - pay);
     const d = get(it.m);
     if (it.m.tipo === "gasto") { if (!repPay.has(it.m.id)) repPay.set(it.m.id, {}); repPay.get(it.m.id)[it.i] = pay; }
-    else d.pagos = [...pagosDe(d), { f: fecha, i: pay, cta }];
+    else d.pagos = [...pagosDe(d), { f: fecha, i: pay, cta, t: now }];
   }
   // En un gasto compartido, si te devuelve solo una parte, su parte se divide: lo devuelto y lo que aún falta
   for (const [id, pays] of repPay) {
@@ -3405,12 +3420,11 @@ function settleOps(items, amount, cta, fecha) {
     d.reparto = reparto(d).flatMap((r, i) => {
       if (!(i in pays)) return [r];
       const pay = pays[i], tot = r2(+r.i || 0);
-      if (pay >= tot) return [{ ...r, ok: fecha, cta }];
+      if (pay >= tot) return [{ ...r, ok: fecha, cta, t: now }];
       const { spec, ...rest } = r;
-      return [{ ...rest, i: pay, ok: fecha, cta }, { p: r.p, i: r2(tot - pay) }];
+      return [{ ...rest, i: pay, ok: fecha, cta, t: now }, { p: r.p, i: r2(tot - pay) }];
     });
   }
-  const now = Date.now();
   return [...byMov.entries()].map(([id, data]) => ({ col: "movs", id, data: { ...data, mod: now } }));
 }
 // k: el nombre de la persona normalizado (como en deudas())
